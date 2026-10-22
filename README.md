@@ -1,5 +1,7 @@
 # 🔥 Daily Streak
 
+> **Live Demo**: [https://daily-streak-beryl.vercel.app](https://daily-streak-beryl.vercel.app)
+
 A Duolingo-style daily streak and habit tracker. Plan your tasks by category, finish your target percentage of tasks each day to grow your streak, earn XP and gems, use streak savers, and visualize your consistency on an interactive heatmap. Sign in from any device to keep your data synced in real-time.
 
 ---
@@ -25,4 +27,5 @@ A Duolingo-style daily streak and habit tracker. Plan your tasks by category, fi
 
 ## 🚀 Live Deployment
 
-Hosted on Vercel with automatic continuous deployment from the `main` branch.
+- **Live URL**: [https://daily-streak-beryl.vercel.app](https://daily-streak-beryl.vercel.app)
+- Hosted on Vercel with automatic continuous deployment from the `main` branch.
