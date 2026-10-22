@@ -1,5 +1,3 @@
--- Run this once in Supabase: SQL Editor -> New query -> paste -> Run.
-
 create table if not exists public.streak_state (
   user_id    uuid primary key references auth.users (id) on delete cascade,
   state      jsonb not null,
