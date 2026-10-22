@@ -1,9 +1,7 @@
-// Paste your Supabase project values here (Supabase dashboard -> Project Settings -> API).
-// The anon / publishable key is safe to expose in a browser app because
-// Row Level Security (see schema.sql) limits each user to their own row.
-// NEVER put the service_role / secret key in this file.
-// Leave both empty to run in local-only mode (no login, data stays in this browser).
+// Supabase client configuration
+// The publishable / anon key is safe in public client code because Row Level Security (RLS) protects data.
+// NEVER put the secret / service_role key here.
 window.APP_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: ""
+  SUPABASE_URL: "https://ruavpezosrhwomrbxyhf.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_Nel5EBNHnIVv9l3FjvcZoQ_5I5JAUZt"
 };
