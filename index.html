@@ -136,7 +136,7 @@ var MS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
 function uid(){return Math.random().toString(36).slice(2,8)}
 function P(t){return{id:uid(),t:t,d:false}}
 function realDay(){return Math.floor((Date.now()-new Date().getTimezoneOffset()*60000)/864e5)}
-function fresh(){var d=realDay();return{plan:(function(){var o={};o[d]=[{id:uid(),name:"Study",c:0,parts:[P("Practice Python")]},{id:uid(),name:"Assignments",c:0,parts:[P("EP Project"),P("VLSI Project"),P("DSP Assignment")]},{id:uid(),name:"Health",c:0,parts:[P("Eat fruits"),P("Do exercise")]}];return o})(),freezes:2,gems:0,xp:0,day:d,hist:{},log:{},rng:12,bonus:null,thr:65}}
+function fresh(){var d=realDay();return{plan:(function(){var o={};o[d]=[{id:uid(),name:"Daily Goals",c:0,parts:[]},{id:uid(),name:"Study",c:0,parts:[]},{id:uid(),name:"Health",c:0,parts:[]}];return o})(),freezes:2,gems:0,xp:0,day:d,hist:{},log:{},rng:12,bonus:null,thr:65}}
 var CFG=window.APP_CONFIG||{},SB=null,CURID=null,EMAIL="",CSTATE="local",LOCAL=true,ctimer=null,cpush=false,chan=null,AUTHMSG="",AUTHTAB="login",GUEST_MODE=false,ROLLED=false;
 function configured(){return !!(CFG.SUPABASE_URL&&CFG.SUPABASE_ANON_KEY&&window.supabase)}
 function readLocal(k){try{var r=localStorage.getItem(k);return r?JSON.parse(r):null}catch(e){return null}}
