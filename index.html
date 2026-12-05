@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Daily Streak</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#fff7ec;--surf:#ffffff;--ink:#2b1d14;--mute:#8a7566;--line:#f0dfcc;--fire:#ff6a00;--fire2:#ffb300;--ice:#3aa7ff;--ok:#2bb673;--gem:#9b5cff;--bad:#e5484d;--l0:#f3e6d6;--l1:#ffd9a8;--l2:#ffb866;--l3:#ff8a1f;--l4:#e04e00;
@@ -136,54 +137,94 @@ function uid(){return Math.random().toString(36).slice(2,8)}
 function P(t){return{id:uid(),t:t,d:false}}
 function realDay(){return Math.floor((Date.now()-new Date().getTimezoneOffset()*60000)/864e5)}
 function fresh(){var d=realDay();return{plan:(function(){var o={};o[d]=[{id:uid(),name:"Study",c:0,parts:[P("Practice Python")]},{id:uid(),name:"Assignments",c:0,parts:[P("EP Project"),P("VLSI Project"),P("DSP Assignment")]},{id:uid(),name:"Health",c:0,parts:[P("Eat fruits"),P("Do exercise")]}];return o})(),freezes:2,gems:0,xp:0,day:d,hist:{},log:{},rng:12,bonus:null,thr:65}}
-var CFG=window.APP_CONFIG||{},SB=null,CURID=null,EMAIL="",CSTATE="local",LOCAL=true,ctimer=null,cpush=false,chan=null,AUTHMSG="",AUTHTAB="login",GUEST_MODE=false;
+var CFG=window.APP_CONFIG||{},SB=null,CURID=null,EMAIL="",CSTATE="local",LOCAL=true,ctimer=null,cpush=false,chan=null,AUTHMSG="",AUTHTAB="login",GUEST_MODE=false,ROLLED=false;
 function configured(){return !!(CFG.SUPABASE_URL&&CFG.SUPABASE_ANON_KEY&&window.supabase)}
+function readLocal(k){try{var r=localStorage.getItem(k);return r?JSON.parse(r):null}catch(e){return null}}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function syncText(){return CSTATE==="cloud"?"☁️ Synced · "+EMAIL:(LOCAL?"💾 Local mode":"💾 Saved on this device")}
 function badge(){var e=document.getElementById("sync");if(e)e.textContent=syncText()}
-function save(){S.ts=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}pushCloud()}
+function save(){S.ts=Date.now();saveLocal();pushCloud()}
 function pushCloud(){if(!CURID)return;clearTimeout(ctimer);ctimer=setTimeout(doPush,600)}
-function doPush(){if(!CURID||!S)return;if(cpush){ctimer=setTimeout(doPush,400);return}cpush=true;
-  Promise.resolve(SB.from("streak_state").upsert({user_id:CURID,state:JSON.parse(JSON.stringify(S)),updated_at:new Date().toISOString()})).then(function(r){CSTATE=r.error?"local":"cloud"}).catch(function(){CSTATE="local"}).then(function(){cpush=false;badge()})}
-function applyRemote(d){if(!d||!d.plan||(d.ts||0)<=(S.ts||0))return false;S=d;var b=S.day;sync();if(S.day!==b)save();else{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}return true}
-function fetchRemote(){if(!CURID)return Promise.resolve();
+function doPush(){if(!CURID||!S)return Promise.resolve();if(cpush){ctimer=setTimeout(doPush,400);return Promise.resolve()}cpush=true;
+  return Promise.resolve(SB.from("streak_state").upsert({user_id:CURID,state:JSON.parse(JSON.stringify(S)),updated_at:new Date().toISOString()})).then(function(r){CSTATE=r.error?"local":"cloud"}).catch(function(){CSTATE="local"}).then(function(){cpush=false;badge()})}
+function applyRemote(d){if(!d||!d.plan||(d.ts||0)<=(S.ts||0))return false;S=d;var b=S.day;sync();if(S.day!==b)save();else saveLocal();return true}
+function mergeGuestTasks(guest){
+  if(!guest||!guest.plan||!guest.ts)return false;
+  var gPlan=guest.plan[guest.day]||[],changed=false,curPlan=plan(S.day);
+  gPlan.forEach(function(gg){
+    if(!gg.parts||!gg.parts.length)return;
+    var target=curPlan.filter(function(cg){return cg.name.toLowerCase()===gg.name.toLowerCase()})[0];
+    if(!target){target={id:uid(),name:gg.name,c:0,parts:[]};curPlan.push(target);changed=true}
+    gg.parts.forEach(function(gp){
+      if(!target.parts.some(function(cp){return cp.t===gp.t})){target.parts.push({id:uid(),t:gp.t,d:!!gp.d});if(gp.d){S.xp+=10;S.gems+=5}changed=true}
+    });
+  });
+  if(changed){logToday();check()}
+  return changed}
+function fetchRemote(pendingGuest){if(!CURID)return Promise.resolve();
   return Promise.resolve(SB.from("streak_state").select("state").eq("user_id",CURID).maybeSingle()).then(function(r){
     if(r.error){CSTATE="local";badge();return}
-    var d=r.data&&r.data.state;
-    if(d){if(applyRemote(d))render();else if((S.ts||0)>(d.ts||0))doPush()}else{S.ts=S.ts||1;doPush()}
+    var d=r.data&&r.data.state,needSave=false;
+    if(d){
+      if(applyRemote(d)){
+        if(pendingGuest&&mergeGuestTasks(pendingGuest))needSave=true;
+        render();
+      }else{
+        if(ROLLED||S.day>(d.day||0))needSave=true;
+        if(pendingGuest&&mergeGuestTasks(pendingGuest))needSave=true;
+        if((S.ts||0)>(d.ts||0)&&!needSave)doPush();
+      }
+    }else{
+      if(pendingGuest&&!S.ts){S=pendingGuest;sync()}
+      needSave=true;
+    }
+    if(pendingGuest){try{localStorage.removeItem("streak-web-v4-local")}catch(e){}}
+    if(needSave){ROLLED=false;S.ts=Date.now();saveLocal();doPush();render()}else{ROLLED=false}
     CSTATE="cloud";badge()}).catch(function(){CSTATE="local";badge()})}
 function handleSession(session){
   closeAuthModal();
   if(!session){
-    CURID=null;EMAIL="";CSTATE="local";if(chan){SB.removeChannel(chan);chan=null}
-    if(GUEST_MODE){if(!S)initLocalState();render();return}
-    showAuth();return}
+    var wasLoggedIn=!!CURID;
+    CURID=null;EMAIL="";CSTATE="local";LOCAL=true;KEY="streak-web-v4-local";ROLLED=false;
+    if(chan){SB.removeChannel(chan);chan=null}
+    if(GUEST_MODE){if(!S||wasLoggedIn)initLocalState();render();return}
+    S=null;if(!document.getElementById("em"))showAuth();return}
   if(CURID===session.user.id)return;
-  CURID=session.user.id;EMAIL=session.user.email||"";KEY="streak-web-v4-"+CURID;LOCAL=false;
-  S=null;try{var r=localStorage.getItem(KEY);if(r)S=JSON.parse(r)}catch(e){}
-  if(!S){try{var loc=localStorage.getItem("streak-web-v4-local");if(loc)S=JSON.parse(loc)}catch(e){}}
-  if(!S)S=fresh();sync();render();fetchRemote();
+  var guestEdit=readLocal("streak-web-v4-local");
+  CURID=session.user.id;
+  EMAIL=session.user.email||(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||"Signed in";
+  KEY="streak-web-v4-"+CURID;LOCAL=false;GUEST_MODE=false;
+  S=readLocal(KEY);
+  var fromGuest=false;
+  if(!S&&guestEdit){S=guestEdit;fromGuest=true}
+  if(!S)S=fresh();
+  var prevDay=S.day;sync();ROLLED=(S.day!==prevDay);if(ROLLED)saveLocal();
+  render();
+  fetchRemote(fromGuest?guestEdit:(guestEdit&&guestEdit.ts>(S.ts||0)?guestEdit:null));
   if(chan)SB.removeChannel(chan);
   chan=SB.channel("streak-"+CURID).on("postgres_changes",{event:"*",schema:"public",table:"streak_state",filter:"user_id=eq."+CURID},function(p){var d=p.new&&p.new.state;if(d&&applyRemote(d))render()}).subscribe()}
 
 function authCardHtml(isModal){
   var googleSvg=`<svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.15z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.28v3.15C3.26 21.36 7.33 24 12 24z"/><path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.28C.46 8.2.0 10.05.0 12s.46 3.8 1.28 5.42l4-3.15z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.28 6.58l4 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/></svg>`;
   return `<div class="card ${isModal?'modal-content':'auth'}">
-    ${isModal?'<button class="x" style="position:absolute;top:16px;right:16px" onclick="closeAuthModal()">✕</button>':''}
+    ${isModal?'<button type="button" class="x" style="position:absolute;top:16px;right:16px" onclick="closeAuthModal()">✕</button>':''}
     <div class="flame on" style="font-size:54px">🔥</div>
     <h2 style="font-size:22px;margin:6px 0 4px">Daily Streak</h2>
     <div class="sub" style="margin:0 0 16px;font-size:14px">Sync your habits, streak, and gems across every device.</div>
     <div class="auth-tabs">
-      <button class="auth-tab ${AUTHTAB==='login'?'active':''}" onclick="setAuthTab('login',${isModal})">Log In</button>
-      <button class="auth-tab ${AUTHTAB==='signup'?'active':''}" onclick="setAuthTab('signup',${isModal})">Sign Up</button>
+      <button type="button" class="auth-tab ${AUTHTAB==='login'?'active':''}" onclick="setAuthTab('login',${isModal})">Log In</button>
+      <button type="button" class="auth-tab ${AUTHTAB==='signup'?'active':''}" onclick="setAuthTab('signup',${isModal})">Sign Up</button>
     </div>
-    <button class="btn-google" onclick="googleSignIn()">${googleSvg} Continue with Google</button>
+    <button type="button" class="btn-google" onclick="googleSignIn()">${googleSvg} Continue with Google</button>
     <div class="auth-divider"><span>or with email</span></div>
-    <input id="em" type="email" placeholder="Email address" autocomplete="email">
-    <input id="pw" type="password" placeholder="Password (min 6 characters)" autocomplete="${AUTHTAB==='login'?'current-password':'new-password'}" onkeydown="if(event.key==='Enter')${AUTHTAB==='login'?'signIn()':'signUp()'}">
-    <button class="btn ${AUTHTAB==='signup'?'gem':''}" style="width:100%;margin-top:6px" onclick="${AUTHTAB==='login'?'signIn()':'signUp()'}">${AUTHTAB==='login'?'Log In':'Create Account'}</button>
+    <form onsubmit="event.preventDefault();${AUTHTAB==='login'?'signIn()':'signUp()'}">
+      <input id="em" name="email" type="email" placeholder="Email address" autocomplete="email">
+      <input id="pw" name="password" type="password" placeholder="Password (min 6 characters)" autocomplete="${AUTHTAB==='login'?'current-password':'new-password'}">
+      <button type="submit" class="btn ${AUTHTAB==='signup'?'gem':''}" style="width:100%;margin-top:6px">${AUTHTAB==='login'?'Log In':'Create Account'}</button>
+    </form>
     <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <button class="link" style="margin:0;font-size:13px" onclick="magic()">Email me magic link</button>
-      <button class="link" style="margin:0;font-size:13px" onclick="continueAsGuest()">${isModal?'Close':'Continue as guest'}</button>
+      <button type="button" class="link" style="margin:0;font-size:13px" onclick="magic()">Email me magic link</button>
+      <button type="button" class="link" style="margin:0;font-size:13px" onclick="continueAsGuest()">${isModal?'Close':'Continue as guest'}</button>
     </div>
     <div id="amsg" class="sub" style="margin-top:12px;min-height:18px;font-size:13px">${esc(AUTHMSG)}</div>
   </div>`;
@@ -194,6 +235,7 @@ function showAuth(){
 }
 
 function setAuthTab(tab,isModal){
+  var emEl=document.getElementById("em"),prevEm=emEl?emEl.value:"";
   AUTHTAB=tab;AUTHMSG="";
   if(isModal){
     var mc=document.getElementById("modal-container");
@@ -201,6 +243,7 @@ function setAuthTab(tab,isModal){
   } else {
     showAuth();
   }
+  if(prevEm){var nextEm=document.getElementById("em");if(nextEm)nextEm.value=prevEm}
 }
 
 function openAuthModal(){
@@ -237,7 +280,7 @@ function showSetupGuideModal(){
 function continueAsGuest(){
   GUEST_MODE=true;
   closeAuthModal();
-  if(!S)initLocalState();
+  if(!S||!LOCAL)initLocalState();
   render();
 }
 
@@ -245,16 +288,58 @@ function amsg(t){AUTHMSG=t;var e=document.getElementById("amsg");if(e)e.textCont
 function creds(){return{email:(document.getElementById("em")?document.getElementById("em").value.trim():""),password:(document.getElementById("pw")?document.getElementById("pw").value:"")}}
 function signIn(){var c=creds();if(!c.email||!c.password)return amsg("Enter your email and password.");amsg("Signing in…");SB.auth.signInWithPassword(c).then(function(r){if(r.error)amsg(r.error.message)})}
 function signUp(){var c=creds();if(!c.email||c.password.length<6)return amsg("Enter an email and a password of at least 6 characters.");amsg("Creating account…");SB.auth.signUp(c).then(function(r){if(r.error)amsg(r.error.message);else if(!r.data.session)amsg("✨ Confirmation email sent! Check inbox, then log in.")})}
-function magic(){var c=creds();if(!c.email)return amsg("Enter your email first.");amsg("Sending magic link…");SB.auth.signInWithOtp({email:c.email,options:{emailRedirectTo:location.origin}}).then(function(r){amsg(r.error?r.error.message:"✨ Magic link sent! Check your email inbox.")})}
-function googleSignIn(){if(!configured())return showSetupGuideModal();amsg("Redirecting to Google…");SB.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin}}).then(function(r){if(r.error)amsg(r.error.message)})}
-function signOut(){SB.auth.signOut().then(function(){GUEST_MODE=false;showAuth()})}
+function redirectUrl(){return location.origin+location.pathname}
+function readOAuthError(){
+  var q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,""));
+  var err=q.get("error_description")||q.get("error")||h.get("error_description")||h.get("error");
+  if(err)AUTHMSG=err}
+function cleanOAuthUrl(){
+  var q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,""));
+  if(q.has("code")||q.has("error")||q.has("error_description")||h.has("access_token")||h.has("error")){
+    try{history.replaceState(null,"",location.pathname)}catch(e){}}}
+function magic(){var c=creds();if(!c.email)return amsg("Enter your email first.");amsg("Sending magic link…");SB.auth.signInWithOtp({email:c.email,options:{emailRedirectTo:redirectUrl()}}).then(function(r){amsg(r.error?r.error.message:"✨ Magic link sent! Check your email inbox.")})}
+function googleSignIn(){
+  if(!configured())return showSetupGuideModal();
+  amsg("Checking Google Sign-In…");
+  fetch(CFG.SUPABASE_URL+"/auth/v1/settings",{headers:{apikey:CFG.SUPABASE_ANON_KEY}})
+    .then(function(r){return r.ok?r.json():null})
+    .then(function(st){
+      if(st&&st.external&&st.external.google===false){amsg("Google Sign-In is not enabled yet. Please use Email or Magic Link, or continue as guest.");return}
+      amsg("Redirecting to Google…");
+      return SB.auth.signInWithOAuth({provider:"google",options:{redirectTo:redirectUrl(),queryParams:{prompt:"select_account"}}}).then(function(r){if(r.error)amsg(r.error.message)});
+    })
+    .catch(function(){amsg("Unable to reach authentication server. Please try again.")});
+}
+function resetSessionState(){
+  clearTimeout(ctimer);ctimer=null;
+  GUEST_MODE=false;AUTHMSG="";CURID=null;EMAIL="";CSTATE="local";LOCAL=true;KEY="streak-web-v4-local";S=null;ROLLED=false;
+  if(chan){SB.removeChannel(chan);chan=null}
+}
+function signOut(){
+  var pending=ctimer&&CURID&&S;
+  var flush=pending?(clearTimeout(ctimer),ctimer=null,doPush()):Promise.resolve();
+  flush.then(function(){
+    resetSessionState();
+    if(SB)return SB.auth.signOut().catch(function(){});
+  }).then(function(){
+    if(!document.getElementById("em"))showAuth();
+  });
+}
 function initLocalState(){LOCAL=true;KEY="streak-web-v4-local";try{var r=localStorage.getItem(KEY);if(r)S=JSON.parse(r)}catch(e){}if(!S)S=fresh();sync()}
 function tick(){if(!S)return;if(realDay()>S.day){var b=S.day;sync();if(S.day!==b){save();render()}}}
 setInterval(tick,30000);document.addEventListener("visibilitychange",function(){if(!document.hidden){tick();if(CURID)fetchRemote()}});window.addEventListener("focus",tick);
 function boot(){
   if(!configured()){initLocalState();render();return}
-  SB=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY);
-  SB.auth.onAuthStateChange(function(ev,session){setTimeout(function(){handleSession(session)},0)})}
+  readOAuthError();
+  SB=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY,{
+    auth:{flowType:"pkce",persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+  });
+  SB.auth.onAuthStateChange(function(ev,session){setTimeout(function(){handleSession(session)},0)});
+  SB.auth.getSession().then(function(r){
+    if(r.error){AUTHMSG=r.error.message;handleSession(null)}
+    cleanOAuthUrl();
+  });
+}
 var S=null;
 function fmt(d){var t=new Date(d*864e5);return DN[t.getUTCDay()]+" "+t.getUTCDate()+" "+MS[t.getUTCMonth()]}
 function plan(d){if(!S.plan[d]){var k=d-1;while(k>=S.day&&!S.plan[k])k--;var src=S.plan[k]||[];S.plan[d]=src.map(function(g){return{id:uid(),name:g.name,c:0,parts:[]}})}return S.plan[d]}
@@ -278,7 +363,7 @@ function sync(){var c=realDay();while(S.day<c)endDay();plan(S.day);if(S.msg){var
 function toast(t){var e=document.getElementById("toast");e.textContent=t;e.className="toast show";clearTimeout(toast.t);toast.t=setTimeout(function(){e.className="toast"},3200)}
 function burst(n,emoji){for(var i=0;i<n;i++){var s=document.createElement("span");s.className="fx";s.textContent=emoji||(Math.random()<.7?"🔥":"✨");s.style.left=(15+Math.random()*70)+"vw";s.style.top=(55+Math.random()*30)+"vh";s.style.setProperty("--x",(Math.random()*120-60)+"px");s.style.setProperty("--r",(Math.random()*80-40)+"deg");s.style.animationDelay=(Math.random()*.4)+"s";document.body.appendChild(s);setTimeout(function(x){x.remove()},2000,s)}}
 function check(){
-  if(met()&&!S.bonus){S.gems+=20;S.xp+=20;S.bonus={fz:false};var st=streak(),c=cur(),msg="🔥 Streak goal reached ("+pc(c)+"%)! Streak: "+st+" · +25 💎";
+  if(met()&&!S.bonus){S.gems+=20;S.xp+=20;S.bonus={fz:false};var st=streak(),c=cur(),msg="🔥 Streak goal reached ("+pc(c)+"%)! Streak: "+st+" · +20 💎";
     if(st%7===0&&S.freezes<MAXF){S.freezes++;S.bonus.fz=true;msg+=" · 🧊 +1 streak saver"}
     toast(msg);burst(26);return true}
   if(!met()&&S.bonus){S.gems=Math.max(0,S.gems-20);S.xp=Math.max(0,S.xp-20);if(S.bonus.fz)S.freezes=Math.max(0,S.freezes-1);S.bonus=null}
@@ -325,12 +410,12 @@ function groupHtml(g){
   var rows=g.c?"":g.parts.map(function(p){
     var btn=tick?`<button class="part ${p.d?"done":""}" data-id="${p.id}" onclick="toggle(this.dataset.id)" title="${p.d?"Tap to untick":"Tap to complete"}"><div class="ck">${p.d?"✓":""}</div><span>${esc(p.t)}</span><em>+5 💎</em></button>`:`<div class="part" style="cursor:default"><div class="plan"></div><span>${esc(p.t)}</span></div>`;
     return `<div class="prow">${btn}<button class="x" title="Remove" data-g="${g.id}" data-id="${p.id}" onclick="delPart(this.dataset.g,this.dataset.id)">✕</button></div>`}).join("")+
-    `<div class="add"><input id="np-${g.id}" data-g="${g.id}" placeholder="Add to ${esc(g.name)}" onkeydown="if(event.key==='Enter')addPart(this.dataset.g)"><button class="btn sm" data-g="${g.id}" onclick="addPart(this.dataset.g)">Add</button></div>`;
-  return `<div class="grp ${full&&tick?"full":""}"><div class="gh"><button class="tg" data-g="${g.id}" onclick="collapse(this.dataset.g)" title="Collapse or expand">${g.c?"▸":"▾"}</button><input class="gn" data-g="${g.id}" value="${esc(g.name)}" onchange="rename(this.dataset.g,this.value)" aria-label="Category name"><span class="gc">${full&&tick?"✅ ":""}${tick?c[0]+"/":""}${c[1]}${tick?"":" tasks"}</span><button class="x ${CF==="g"+g.id?"warn":""}" data-g="${g.id}" onclick="delGroup(this.dataset.g)" title="Delete category">${CF==="g"+g.id?"Delete?":"🗑"}</button></div>${tick?`<div class="gbar"><b style="width:${c[1]?c[0]/c[1]*100:0}%"></b></div>`:""}${rows}</div>`}
+    `<div class="add"><input id="np-${g.id}" name="np-${g.id}" data-g="${g.id}" placeholder="Add to ${esc(g.name)}" onkeydown="if(event.key==='Enter')addPart(this.dataset.g)"><button class="btn sm" data-g="${g.id}" onclick="addPart(this.dataset.g)">Add</button></div>`;
+  return `<div class="grp ${full&&tick?"full":""}"><div class="gh"><button class="tg" data-g="${g.id}" onclick="collapse(this.dataset.g)" title="Collapse or expand">${g.c?"▸":"▾"}</button><input class="gn" id="gn-${g.id}" name="gn-${g.id}" data-g="${g.id}" value="${esc(g.name)}" onchange="rename(this.dataset.g,this.value)" aria-label="Category name"><span class="gc">${full&&tick?"✅ ":""}${tick?c[0]+"/":""}${c[1]}${tick?"":" tasks"}</span><button class="x ${CF==="g"+g.id?"warn":""}" data-g="${g.id}" onclick="delGroup(this.dataset.g)" title="Delete category">${CF==="g"+g.id?"Delete?":"🗑"}</button></div>${tick?`<div class="gbar"><b style="width:${c[1]?c[0]/c[1]*100:0}%"></b></div>`:""}${rows}</div>`}
 function render(pop){
   var c=cur(),on=met(),pct=pc(c),st=streak(),gs=G(),vc=counts(gs);
   var need=Math.max(0,Math.ceil(S.thr*c[1]/100-1e-9)-c[0]);
-  var sv="";for(var i=0;i<MAXF;i++)sv+=`<span class="ic ${i<S.freezes?"":"empty"}">🔥</span>`.replace("🔥","🧊");
+  var sv="";for(var i=0;i<MAXF;i++)sv+=`<span class="ic ${i<S.freezes?"":"empty"}">🧊</span>`;
   var chips="";for(var i=0;i<14;i++){var d=S.day+i,n=i===0?c[1]:S.plan[d]?counts(S.plan[d])[1]:0;
     chips+=`<button class="chip ${VIEW===i?"on":""}" data-i="${i}" onclick="setView(this.dataset.i)">${i===0?"Today":i===1?"Tomorrow":DN[(d+4)%7]+" "+new Date(d*864e5).getUTCDate()}<small>${n} task${n===1?"":"s"}</small></button>`}
   var head=VIEW===0?"Today’s tasks":"Plan for "+fmt(S.day+VIEW);
@@ -341,15 +426,15 @@ function render(pop){
   `<div class="top"><h1>🔥 Daily Streak</h1><div class="pills">${CURID?`<span class="pill" id="sync" style="font-size:13px">${syncText()}</span><button class="pill pill-btn" style="font:inherit;font-size:13px;cursor:pointer;color:inherit" onclick="signOut()">Sign out</button>`:`<button class="pill pill-btn" style="font:inherit;font-size:13px;cursor:pointer;background:var(--fire);color:#fff;border-color:var(--fire);font-weight:800" onclick="openAuthModal()">🔑 Log in / Sync</button><span class="pill" id="sync" style="font-size:13px">${syncText()}</span>`}<span class="pill">🏆 Best ${bestStreak()}</span><span class="pill">⚡ ${S.xp} XP</span><span class="pill">💎 ${S.gems}</span></div></div>
   <div class="cols"><div class="stack">
   <div class="card hero"><div class="flame ${pop?"pop ":""}${on?"on":st>0?"dim":"off"}">🔥</div><div class="big">${st}</div><div class="sub">day streak · ${on?"today counted ✅":"today needs "+S.thr+"% of tasks"}</div><div class="week">${weekHtml()}</div>
-  <div class="thr"><span style="white-space:nowrap">Streak goal</span><input type="range" min="10" max="100" step="5" value="${S.thr}" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setThr(this.value)" aria-label="Percentage of tasks needed"><b>${S.thr}%</b></div></div>
+  <div class="thr"><span style="white-space:nowrap">Streak goal</span><input id="thr-rng" name="thr" type="range" min="10" max="100" step="5" value="${S.thr}" oninput="this.nextElementSibling.textContent=this.value+'%'" onchange="setThr(this.value)" aria-label="Percentage of tasks needed"><b>${S.thr}%</b></div></div>
   <div class="card"><h2>Streak savers</h2><div class="sub" style="margin:0 0 12px">A saver protects your streak when you miss a day. You earn one every 7-day streak, or buy one.</div><div class="sv">${sv}<span style="flex:1"></span><button class="btn gem" ${S.gems<COST||S.freezes>=MAXF?"disabled":""} onclick="buy()">Buy · ${COST} 💎</button></div></div>
   </div><div class="card"><h2>${head}</h2><div class="sub" style="margin:0">${subl}</div>
   <div class="chips">${chips}</div>
   ${VIEW===0?`<div class="bar"><b style="width:${pct}%"></b><i class="tick" style="left:${S.thr}%"></i></div>`:""}
   ${gs.map(groupHtml).join("")}
-  <div class="add" style="margin-top:14px"><input id="ng" placeholder="New category, e.g. Reading" onkeydown="if(event.key==='Enter')addGroup()"><button class="btn" onclick="addGroup()">Add category</button></div>
+  <div class="add" style="margin-top:14px"><input id="ng" name="ng" placeholder="New category, e.g. Reading" onkeydown="if(event.key==='Enter')addGroup()"><button class="btn" onclick="addGroup()">Add category</button></div>
   <button class="link ${CF==="reset"?"warn":""}" onclick="resetStreak()">${CF==="reset"?"Tap again to reset streak, XP and history":"Reset streak"}</button></div></div>
-  <div class="card" style="margin-top:18px"><div class="hmhead"><select onchange="setRng(this.value)" aria-label="Range">${opts}</select><span class="cnt">${tot} days counted</span>
+  <div class="card" style="margin-top:18px"><div class="hmhead"><select id="hm-rng" name="rng" onchange="setRng(this.value)" aria-label="Range">${opts}</select><span class="cnt">${tot} days counted</span>
   <div class="legend">less <span class="c"></span><span class="c l1"></span><span class="c l2"></span><span class="c l3"></span><span class="c l4"></span> more <span class="c fz" style="margin-left:8px"></span> saver</div></div>
   <div class="hmwrap"><div class="dl"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div><div class="hm">${heatHtml()}</div></div>
   <div id="det">${detText(DETAIL)}</div>
