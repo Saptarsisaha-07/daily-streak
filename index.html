@@ -227,6 +227,7 @@ function authCardHtml(isModal){
       <button type="button" class="link" style="margin:0;font-size:13px" onclick="continueAsGuest()">${isModal?'Close':'Continue as guest'}</button>
     </div>
     <div id="amsg" class="sub" style="margin-top:12px;min-height:18px;font-size:13px">${esc(AUTHMSG)}</div>
+    <div style="margin-top:10px"><a href="/privacy" style="color:var(--mute);font-size:12px">Privacy Policy</a></div>
   </div>`;
 }
 
@@ -438,7 +439,7 @@ function render(pop){
   <div class="legend">less <span class="c"></span><span class="c l1"></span><span class="c l2"></span><span class="c l3"></span><span class="c l4"></span> more <span class="c fz" style="margin-left:8px"></span> saver</div></div>
   <div class="hmwrap"><div class="dl"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div><div class="hm">${heatHtml()}</div></div>
   <div id="det">${detText(DETAIL)}</div>
-  <div class="note">Click a square to see that day’s tasks and percentage. Dark shades mean the streak goal was reached.</div></div>`;
+  <div class="note">Click a square to see that day’s tasks and percentage. Dark shades mean the streak goal was reached. · <a href="/privacy" style="color:var(--mute)">Privacy Policy</a></div></div>`;
   var h=document.querySelector(".hm");if(h)h.scrollLeft=1e6;
   if(FOCUS){var f=document.getElementById(FOCUS);if(f)f.focus();FOCUS=null}}
 boot();
